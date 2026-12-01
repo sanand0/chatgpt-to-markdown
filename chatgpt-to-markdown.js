@@ -1,6 +1,8 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { codeFence, details, frontmatter, isoDate } from "./scraper-format.js";
+import { richToMarkdown } from "./rich-to-markdown.js";
+export { richToMarkdown };
 
 function sanitizeFileName(title) {
   return String(title ?? "").replace(/[<>:"/\\|?*\n]/g, " ").replace(/[^\w\s]/gi, " ").replace(/\s+/g, " ").trim();
@@ -41,12 +43,12 @@ function assetMarkdown(part, attachments, assetFiles) {
   return `${filename ? `[${name}](${encodeURI(filename)})` : "Image"}${dimensions}${prompt ? `: ${prompt}` : ""}`;
 }
 
-function bodyMarkdown(message, assetFiles, live = false) {
+function bodyMarkdown(message, assetFiles, live = false, rich = true) {
   const content = message.content;
   if (!content || content.content_type === "user_editable_context") return "";
   const attachments = message.metadata?.attachments ?? [];
   const rendered = new Set();
-  const cite = (text) => renderCitations(text, message.metadata?.content_references);
+  const cite = (text) => renderCitations(rich && message.author?.role === "assistant" && (!message.channel || message.channel === "final") ? richToMarkdown(text, message.metadata) : text, message.metadata?.content_references);
   let body = "";
   switch (content.content_type) {
     case "text":
@@ -117,7 +119,7 @@ function currentBranch(conversation) {
   return result;
 }
 
-function conversationTurns(conversation, assetFiles, snapshotMessages) {
+function conversationTurns(conversation, assetFiles, snapshotMessages, rich = true) {
   const turns = [];
   const appendToAssistant = (body) => {
     if (!body) return;
@@ -136,7 +138,7 @@ function conversationTurns(conversation, assetFiles, snapshotMessages) {
       (role === "assistant" && ((message.recipient && message.recipient !== "all") ||
         (message.channel && message.channel !== "final") ||
         !["text", "multimodal_text", "system_error"].includes(message.content?.content_type))))) continue;
-    const body = bodyMarkdown(message, assetFiles, live);
+    const body = bodyMarkdown(message, assetFiles, live, rich);
     if (!body) continue;
     const type = message.content?.content_type;
     if (role === "tool" && (!live || !generatedImage)) {
@@ -184,7 +186,7 @@ function transcriptMarkdown(conversation, title, turns, dateFormat) {
 }
 
 /** Render the visible transcript of a complete native branch or a captured tree. */
-export function renderSnapshot(snapshot) {
+export function renderSnapshot(snapshot, { rich = true } = {}) {
   if (!snapshot.current_node) throw new Error("Snapshot is missing its current node");
   let messages;
   if (Array.isArray(snapshot.messages)) {
@@ -206,10 +208,12 @@ export function renderSnapshot(snapshot) {
   }
   if (messages.some((message) => !message?.id || !message.content || (message.id === snapshot.current_node && message.status === "in_progress")) ||
       new Set(messages.map(({ id }) => id)).size !== messages.length) throw new Error("Snapshot contains unfinished or invalid messages");
-  const turns = conversationTurns(snapshot, undefined, messages);
+  const turns = conversationTurns(snapshot, undefined, messages, rich);
   if (!turns.length) throw new Error("Snapshot has no visible messages");
   const conversation_id = snapshot.conversation_id ?? snapshot.id;
-  return transcriptMarkdown({ ...snapshot, conversation_id }, snapshot.title || conversation_id, turns);
+  const result = transcriptMarkdown({ ...snapshot, conversation_id }, snapshot.title || conversation_id, turns);
+  if (!rich) return result;
+  return result.replace("\n---\n", '\nconverter: "chatgpt-to-markdown/1.16.0"\n---\n');
 }
 
 /** Write a single conversation; shared counts keep duplicate filenames unique across shards. */

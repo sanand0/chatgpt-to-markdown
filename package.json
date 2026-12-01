@@ -1,9 +1,12 @@
 {
   "name": "chatgpt-to-markdown",
-  "version": "1.15.0",
+  "version": "1.16.0",
   "description": "Convert ChatGPT and Claude conversation archives to Markdown",
   "homepage": "https://github.com/sanand0/chatgpt-to-markdown",
-  "repository": { "type": "git", "url": "git+https://github.com/sanand0/chatgpt-to-markdown.git" },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sanand0/chatgpt-to-markdown.git"
+  },
   "license": "MIT",
   "author": "Anand S <root.node@gmail.com>",
   "type": "module",
@@ -14,6 +17,7 @@
     "chatgpt-to-markdown.js",
     "claude-to-markdown.js",
     "scraper-format.js",
+    "rich-to-markdown.js",
     "thinktime.js",
     "chatgpt-to-markdown-cli.js",
     "claude-to-markdown-cli.js",
@@ -22,7 +26,8 @@
   "exports": {
     ".": "./chatgpt-to-markdown.js",
     "./chatgpt": "./chatgpt-to-markdown.js",
-    "./claude": "./claude-to-markdown.js"
+    "./claude": "./claude-to-markdown.js",
+    "./rich": "./rich-to-markdown.js"
   },
   "bin": {
     "chatgpt-to-markdown": "chatgpt-to-markdown-cli.js",
@@ -34,6 +39,14 @@
     "test": "npx -y vitest@3 run --globals",
     "prepublishOnly": "npm run lint && npm test"
   },
-  "dependencies": { "stream-json": "^1.9.1" },
-  "keywords": ["chatgpt", "claude", "markdown", "converter"]
+  "dependencies": {
+    "acorn": "^8.19.0",
+    "stream-json": "^1.9.1"
+  },
+  "keywords": [
+    "chatgpt",
+    "claude",
+    "markdown",
+    "converter"
+  ]
 }

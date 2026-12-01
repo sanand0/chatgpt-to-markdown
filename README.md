@@ -141,6 +141,25 @@ const snapshot = JSON.parse(await readFile("conversation.json", "utf8"));
 console.log(renderSnapshot(snapshot));
 ```
 
+### Convert rich assistant markup to ordinary Markdown
+
+`richToMarkdown(text, metadata = {})` (also exported as `chatgpt-to-markdown/rich`) converts
+ChatGPT's serialized layouts, lists, tables, charts, writing blocks, and form choices to
+readable Markdown. It expands a bounded subset of literal data, expressions, and loops
+using an Acorn AST interpreter; it never executes embedded JavaScript or event handlers.
+When native message metadata is available, it uses recorded selections and resolved
+source links. Unsupported regions retain source text; SVGs preserve labels rather than
+guess visual relationships. Plain Markdown, fenced code, and user messages are preserved.
+
+```js
+import { richToMarkdown } from "chatgpt-to-markdown/rich";
+richToMarkdown('<card gap={2}><title>Status</title><text>Ready</text></card>');
+// "**Status**\n\nReady"
+```
+
+Native snapshot exports record the converter version in frontmatter. For migration tools,
+`renderSnapshot(snapshot, { rich: false })` reproduces the legacy native transcript.
+
 ## Development
 
 ```bash
@@ -158,6 +177,11 @@ git commit . -m"$COMMIT_MSG"; git tag $VERSION; git push --follow-tags
 ```
 
 ## Release notes
+
+- 1.16.0 (1 Dec 2026): Convert ChatGPT rich response markup to semantic Markdown, including
+  layouts, dynamic lists/tables, charts, captured form selections and resolved citations.
+  Expose a standalone converter with conservative inert fallbacks; native exports carry
+  the converter version. Claude conversion is unchanged.
 
 - 1.15.0 (19 Nov 2026): Add the programmatic `renderSnapshot(snapshot)` export for complete
   native ChatGPT branches and captured trees. Preserve the visible transcript, citations,
