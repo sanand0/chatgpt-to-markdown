@@ -165,7 +165,8 @@ wrappers. Pass `{ wrappers: false }` as the third argument for plain Markdown (i
 when reading already-converted blocks). Code fences and draft contents are not reinterpreted.
 
 Native snapshot exports record the converter version in frontmatter. For migration tools,
-`renderSnapshot(snapshot, { rich: false })` reproduces the legacy native transcript.
+`renderSnapshot(snapshot, { rich: false })` reproduces the legacy native transcript. Use `renderSnapshot(snapshot, { wrappers: false })`
+to reproduce the previous flattened native export for migration comparisons.
 
 ## Development
 

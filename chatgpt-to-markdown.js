@@ -43,12 +43,12 @@ function assetMarkdown(part, attachments, assetFiles) {
   return `${filename ? `[${name}](${encodeURI(filename)})` : "Image"}${dimensions}${prompt ? `: ${prompt}` : ""}`;
 }
 
-function bodyMarkdown(message, assetFiles, live = false, rich = true) {
+function bodyMarkdown(message, assetFiles, live = false, rich = true, wrappers = true) {
   const content = message.content;
   if (!content || content.content_type === "user_editable_context") return "";
   const attachments = message.metadata?.attachments ?? [];
   const rendered = new Set();
-  const cite = (text) => renderCitations(rich && message.author?.role === "assistant" && (!message.channel || message.channel === "final") ? richToMarkdown(text, message.metadata) : text, message.metadata?.content_references);
+  const cite = (text) => renderCitations(rich && message.author?.role === "assistant" && (!message.channel || message.channel === "final") ? richToMarkdown(text, message.metadata, { wrappers, legacySpacing: !wrappers }) : text, message.metadata?.content_references);
   let body = "";
   switch (content.content_type) {
     case "text":
@@ -119,7 +119,7 @@ function currentBranch(conversation) {
   return result;
 }
 
-function conversationTurns(conversation, assetFiles, snapshotMessages, rich = true) {
+function conversationTurns(conversation, assetFiles, snapshotMessages, rich = true, wrappers = true) {
   const turns = [];
   const appendToAssistant = (body) => {
     if (!body) return;
@@ -138,7 +138,7 @@ function conversationTurns(conversation, assetFiles, snapshotMessages, rich = tr
       (role === "assistant" && ((message.recipient && message.recipient !== "all") ||
         (message.channel && message.channel !== "final") ||
         !["text", "multimodal_text", "system_error"].includes(message.content?.content_type))))) continue;
-    const body = bodyMarkdown(message, assetFiles, live, rich);
+    const body = bodyMarkdown(message, assetFiles, live, rich, wrappers);
     if (!body) continue;
     const type = message.content?.content_type;
     if (role === "tool" && (!live || !generatedImage)) {
@@ -186,7 +186,7 @@ function transcriptMarkdown(conversation, title, turns, dateFormat) {
 }
 
 /** Render the visible transcript of a complete native branch or a captured tree. */
-export function renderSnapshot(snapshot, { rich = true } = {}) {
+export function renderSnapshot(snapshot, { rich = true, wrappers = true } = {}) {
   if (!snapshot.current_node) throw new Error("Snapshot is missing its current node");
   let messages;
   if (Array.isArray(snapshot.messages)) {
@@ -208,7 +208,7 @@ export function renderSnapshot(snapshot, { rich = true } = {}) {
   }
   if (messages.some((message) => !message?.id || !message.content || (message.id === snapshot.current_node && message.status === "in_progress")) ||
       new Set(messages.map(({ id }) => id)).size !== messages.length) throw new Error("Snapshot contains unfinished or invalid messages");
-  const turns = conversationTurns(snapshot, undefined, messages, rich);
+  const turns = conversationTurns(snapshot, undefined, messages, rich, wrappers);
   if (!turns.length) throw new Error("Snapshot has no visible messages");
   const conversation_id = snapshot.conversation_id ?? snapshot.id;
   const result = transcriptMarkdown({ ...snapshot, conversation_id }, snapshot.title || conversation_id, turns);

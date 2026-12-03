@@ -407,7 +407,7 @@ function sources(metadata) {
 
 /** Convert supported rich markup to portable Markdown. Unsupported regions remain inert source.
  * Ordinary prose, literal code and user-authored XML are not globally rewritten. */
-export function richToMarkdown(source, metadata = {}, { wrappers = true } = {}) {
+export function richToMarkdown(source, metadata = {}, { wrappers = true, legacySpacing = false } = {}) {
   if (typeof source !== "string" || !(signal.test(source) || wrapperSignal.test(source))) return source;
   if (source.length > 1_000_000) return source;
   let nodes;
@@ -605,6 +605,7 @@ export function richToMarkdown(source, metadata = {}, { wrappers = true } = {}) 
       const rendered = expand([n],vm.root).map(renderOuter).filter(Boolean).join("\n\n");
       if (rendered) {
         if (n.kind === "tag" && ["Entity","Link","Cite","FileCite","badge","text","icon","MemoryCite"].includes(n.name)) result += rendered;
+        else if (legacySpacing) result += result.endsWith("\n\n") ? rendered+"\n\n" : "\n\n"+rendered+"\n\n";
         else addBlock(rendered);
       }
     } catch { result += fallback(n.raw); }
