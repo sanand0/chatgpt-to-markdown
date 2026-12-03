@@ -143,7 +143,7 @@ console.log(renderSnapshot(snapshot));
 
 ### Convert rich assistant markup to ordinary Markdown
 
-`richToMarkdown(text, metadata = {})` (also exported as `chatgpt-to-markdown/rich`) converts
+`richToMarkdown(text, metadata = {}, { wrappers = true } = {})` (also exported as `chatgpt-to-markdown/rich`) converts
 ChatGPT's serialized layouts, lists, tables, charts, writing blocks, and form choices to
 readable Markdown. It expands a bounded subset of literal data, expressions, and loops
 using an Acorn AST interpreter; it never executes embedded JavaScript or event handlers.
@@ -154,8 +154,15 @@ guess visual relationships. Plain Markdown, fenced code, and user messages are p
 ```js
 import { richToMarkdown } from "chatgpt-to-markdown/rich";
 richToMarkdown('<card gap={2}><title>Status</title><text>Ready</text></card>');
-// "**Status**\n\nReady"
+// "<card data-markdown>\n\n**Status**\n\nReady\n\n</card>"
 ```
+
+Only outer rich blocks retain boundaries: for example, `<box data-markdown>` and
+`</box>`, each separated from its Markdown body by blank lines. The marker identifies
+already-converted Markdown; original layout attributes and executable bindings are omitted.
+Native HTML element names such as table and svg become inert `rich-table` and `rich-svg`
+wrappers. Pass `{ wrappers: false }` as the third argument for plain Markdown (including
+when reading already-converted blocks). Code fences and draft contents are not reinterpreted.
 
 Native snapshot exports record the converter version in frontmatter. For migration tools,
 `renderSnapshot(snapshot, { rich: false })` reproduces the legacy native transcript.

@@ -7,6 +7,11 @@ const options = { ecmaVersion: "latest" };
 const tags = new Set("box card row col column stack grid grid-item flow flow-item title text caption badge label bold italic underline strikethrough code math icon divider spacer list list-item table table-section table-row table-cell WritingBlock CodeBlock Chart chart Entity Link Cite FileCite MemoryCite AsyncImage AsyncImageGroup AsyncVideo Image MapWidgetV2 svg g rect circle path line polyline polygon defs marker textPath radio-group radio checkbox select input textarea slider segmented-control button form carousel carousel-item carousel-media-item popover popover-trigger popover-content pressable blockquote escape AppBlock".split(" "));
 const layout = /^(box|card|row|col|column|stack|grid|grid-item|flow|flow-item|title|text|caption|badge|icon|divider|spacer|list|table|svg|chart)$/;
 const signal = /(?:<(?:(?:WritingBlock|CodeBlock|Chart|Entity|Link|Cite|FileCite|MemoryCite|AsyncImage(?:Group)?|MapWidgetV2|AppBlock)\b|(?:box|card|row|col|grid|grid-item|list|table|title|text|caption|badge|icon|svg)\s[^>]*(?:gap|align|radius|size|color|weight|columns|marker|viewBox|padding|variant|border)\b)|\{@body\b|\{#(?:each|if)\b|<table-row\b|<list-item\b)/;
+// Use inert custom tags for components that otherwise collide with real HTML semantics.
+const wrapperNames = Object.fromEntries("box card row col column stack grid grid-item flow flow-item list chart carousel carousel-item carousel-media-item popover pressable radio-group".split(" ").map(name => [name,name]));
+Object.assign(wrapperNames, { col:"rich-col", WritingBlock:"writing-block", CodeBlock:"code-block", AppBlock:"app-block", Chart:"chart", MapWidgetV2:"map-widget-v2", svg:"rich-svg", table:"rich-table", form:"rich-form", blockquote:"rich-blockquote", AsyncImage:"async-image", AsyncImageGroup:"async-image-group", AsyncVideo:"async-video" });
+const wrappersSet = new Set(Object.values(wrapperNames));
+const wrapperSignal = /<[a-z][a-z-]* data-markdown>/;
 const forbidden = new Set(["__proto__", "constructor", "prototype"]);
 const own = (o, k) => o != null && !forbidden.has(String(k)) && Object.hasOwn(o, k);
 const unsupported = () => { throw new Error("Unsupported rich response expression"); };
@@ -93,6 +98,26 @@ function literalEnd(s, i, nested) {
   return i;
 }
 
+// A normalized block is opaque Markdown, not another rich program. Recognize
+// only our exact marker on a standalone line and skip code fences when finding its end.
+function markdownBlockAt(s, i, t) {
+  if (!t || t.close || t.self || !wrappersSet.has(t.name) || s.slice(i,t.end) !== "<"+t.name+" data-markdown>" ||
+      i > 0 && s[i-1] !== "\n" || !/^\r?\n\r?\n/.test(s.slice(t.end))) return null;
+  let p = t.end + /^\r?\n\r?\n/.exec(s.slice(t.end))[0].length;
+  const start = p, close = "</"+t.name+">";
+  while (p < s.length) {
+    const end = literalEnd(s,p,false);
+    if (end > p) { p = end; continue; }
+    const newline = s.indexOf("\n",p);
+    const lineEnd = newline < 0 ? s.length : newline;
+    if (s.slice(p,lineEnd).replace(/\r$/, "") === close && /\r?\n\r?\n$/.test(s.slice(start,p))) {
+      return { kind:"markdown-wrapper", value:s.slice(start,p).trim(), raw:s.slice(i,p+close.length), end:p+close.length };
+    }
+    p = newline < 0 ? s.length : newline+1;
+  }
+  return null;
+}
+
 function parseRich(s, trusted) {
   let i = 0, count = 0;
   const parseNodes = (nested = false, stop = null, depth = 0) => {
@@ -112,6 +137,12 @@ function parseRich(s, trusted) {
         try { t = tagAt(s, i); } catch { /* malformed markup stays literal */ }
       }
       if (stop && stop(d, t)) { flush(); return nodes; }
+      if (!nested && t) {
+        const block = markdownBlockAt(s,i,t);
+        if (block) {
+          flush(); nodes.push(block); i = start = block.end; continue;
+        }
+      }
       if (d?.kind === "@body" || d?.kind === "@module") {
         flush(); nodes.push({ ...d, raw: s.slice(i, d.end) }); i = start = d.end; continue;
       }
@@ -376,8 +407,8 @@ function sources(metadata) {
 
 /** Convert supported rich markup to portable Markdown. Unsupported regions remain inert source.
  * Ordinary prose, literal code and user-authored XML are not globally rewritten. */
-export function richToMarkdown(source, metadata = {}) {
-  if (typeof source !== "string" || !signal.test(source)) return source;
+export function richToMarkdown(source, metadata = {}, { wrappers = true } = {}) {
+  if (typeof source !== "string" || !(signal.test(source) || wrapperSignal.test(source))) return source;
   if (source.length > 1_000_000) return source;
   let nodes;
   try { nodes = parseRich(source, !!metadata.model_dil_v2); }
@@ -556,12 +587,26 @@ export function richToMarkdown(source, metadata = {}) {
     }
   }
   function textOf(n) { return content(n.children, " "); }
+  // Only the outer converted blocks are marked. No layout attributes, bindings,
+  // callbacks, or nested markup are copied into the archival wrapper.
+  const renderOuter = (n) => {
+    if (n.kind === "markdown-wrapper") return wrappers ? n.raw : n.value;
+    const value = render(n);
+    const name = n.kind === "tag" && Object.hasOwn(wrapperNames,n.name) ? wrapperNames[n.name] : null;
+    return wrappers && name && value.trim() ? "<"+name+" data-markdown>\n\n"+value.trim()+"\n\n</"+name+">" : value;
+  };
   let result = "";
+  const addBlock = (value) => {
+    result = result.replace(/\n+$/, "") + (result.trim() ? "\n\n" : "") + value.trim() + "\n\n";
+  };
   for (const n of nodes) {
     if (n.kind === "text") { result += result.endsWith("\n\n") ? n.value.replace(/^\n+/, "") : n.value; continue; }
     try {
-      const rendered = expand([n],vm.root).map(render).filter(Boolean).join("\n\n");
-      if (rendered) result += n.kind === "tag" && ["Entity","Link","Cite","FileCite","badge","text","icon","MemoryCite"].includes(n.name) ? rendered : result.endsWith("\n\n") ? rendered+"\n\n" : "\n\n"+rendered+"\n\n";
+      const rendered = expand([n],vm.root).map(renderOuter).filter(Boolean).join("\n\n");
+      if (rendered) {
+        if (n.kind === "tag" && ["Entity","Link","Cite","FileCite","badge","text","icon","MemoryCite"].includes(n.name)) result += rendered;
+        else addBlock(rendered);
+      }
     } catch { result += fallback(n.raw); }
   }
   if (failed.length && !result.includes("Unresolved rich content")) result += fallback("");

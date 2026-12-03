@@ -7,7 +7,8 @@ test("groups rows, preserves arrows, and renders cards and lists", () => {
   expect(md).toContain("Entry point");
   expect(md).toContain("50 lines");
   expect(md).toContain("↓");
-  expect(md).not.toMatch(/<box|<row|<caption|<icon/);
+  expect(md).toMatch(/^<box data-markdown>\n\n[\s\S]*\n\n<\/box>$/);
+  expect(md).not.toMatch(/<row|<caption|<icon|<card/);
   expect(richToMarkdown('<list marker="number"><list-item>First</list-item><list-item>Second</list-item></list>')).toMatch(/1\. First\n2\. Second/);
 });
 
@@ -29,8 +30,8 @@ test("charts retain exact data and units; code and plain XML are protected", () 
   const md = richToMarkdown('<Chart content={{"chartType":"bar","xKey":"name","series":[{"dataKey":"cost","label":"Cost","valuePrefix":"$"}],"data":[{"name":"A","cost":0.007621}]}}/>');
   expect(md).toContain("| A | $0.007621 |");
   for (const s of ['`<box gap={2}>literal</box>`','```xml\n<box gap={2}>literal</box>\n```','<box id="42"><text>XML</text></box>']) expect(richToMarkdown(s)).toBe(s);
-  expect(richToMarkdown('<WritingBlock id="1"># Heading\n\nLiteral `<box>`</WritingBlock>')).toBe("# Heading\n\nLiteral `<box>`");
-  expect(richToMarkdown('<CodeBlock language="js">console.log("<box>");</CodeBlock>')).toBe('```js\nconsole.log("<box>");\n```');
+  expect(richToMarkdown('<WritingBlock id="1"># Heading\n\nLiteral `<box>`</WritingBlock>')).toBe("<writing-block data-markdown>\n\n# Heading\n\nLiteral `<box>`\n\n</writing-block>");
+  expect(richToMarkdown('<CodeBlock language="js">console.log("<box>");</CodeBlock>')).toBe('<code-block data-markdown>\n\n```js\nconsole.log("<box>");\n```\n\n</code-block>');
 });
 
 test("unsafe or unsupported programs are inert and preserved in a fenced fallback", () => {
@@ -45,7 +46,7 @@ test("native snapshot converter normalizes assistant markup, not user code", () 
   const messages = ["user","assistant"].map((role,i)=>({id:String(i),author:{role},content:{content_type:"text",parts:['<box gap={1}><text>Example</text></box>']},status:"finished_successfully"}));
   const md = renderSnapshot({title:"Test",conversation_id:"test",current_node:"1",page_info:{has_previous_page:false,has_next_page:false},messages});
   expect(md).toContain("# User\n\n<box gap={1}><text>Example</text></box>");
-  expect(md).toContain("# ChatGPT\n\nExample");
+  expect(md).toContain("# ChatGPT\n\n<box data-markdown>\n\nExample\n\n</box>");
 });
 
 test("resolved sources, captured map names and unknown refs are not invented", () => {
@@ -59,4 +60,22 @@ test("resolved sources, captured map names and unknown refs are not invented", (
 test("leaves indented literal source untouched and keeps list continuation indentation", () => {
   expect(richToMarkdown('    <box gap={2}>literal</box>')).toBe('    <box gap={2}>literal</box>');
   expect(richToMarkdown('<list marker="number"><list-item>First\n\nSecond paragraph</list-item><list-item>Next</list-item></list>')).toContain('1. First\n   \n   Second paragraph\n2. Next');
+});
+
+test("retains only outer boundaries, with blank lines and no layout or executable attributes", () => {
+  const raw = 'Before\n<box gap={2} onClick={x=>x}><card><title>Ready</title><text>Now</text></card></box>\nAfter';
+  const wrapped = richToMarkdown(raw);
+  expect(wrapped).toBe("Before\n\n<box data-markdown>\n\n**Ready**\n\nNow\n\n</box>\n\nAfter");
+  expect(richToMarkdown(wrapped)).toBe(wrapped);
+  expect(richToMarkdown(wrapped, {}, {wrappers:false})).toBe(richToMarkdown(raw, {}, {wrappers:false}));
+  expect(richToMarkdown('<Chart content={{xKey:"x",series:[{dataKey:"y"}],data:[{x:"A",y:2}]}}/>')).toMatch(/^<chart data-markdown>\n\n\| x \| y \|[\s\S]*\n\n<\/chart>$/);
+});
+
+test("normalized wrappers preserve literal code, XML and Markdown without reinterpreting them", () => {
+  const body = 'A draft.\n\n' + "~~~xml\n</writing-block>\n<box gap={1}>Example</box>\n~~~\n\n<box gap={1}>Literal</box>\n\nDone.";
+  const wrapped = richToMarkdown("<WritingBlock>" + body + "</WritingBlock>");
+  expect(richToMarkdown(wrapped)).toBe(wrapped);
+  expect(richToMarkdown(wrapped, {}, {wrappers:false})).toBe(body);
+  const code = "~~~html\n<box data-markdown>\n\nLiteral\n\n</box>\n~~~";
+  expect(richToMarkdown(code, {}, {wrappers:false})).toBe(code);
 });
