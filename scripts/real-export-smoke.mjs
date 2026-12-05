@@ -21,6 +21,7 @@ if (!chatArchive || !claudeFile) {
 async function sample(file, limit, callback) {
   const parser = StreamArray.withParser();
   const stream = fs.createReadStream(file);
+  stream.on("error", (error) => parser.destroy(error));
   stream.pipe(parser.input);
   let index = 0;
   try {
@@ -82,9 +83,7 @@ try {
   if (!shardFiles.length) throw new Error("No ChatGPT archive shards found");
   for (const file of shardFiles) {
     const count = await sample(path.join(chatArchive, file), 4, async (conversation) => {
-      await convertChat(conversation, chatOut, { counts: chatCounts });
-      // Find the output by mtime isn't reliable: filenames are deterministic but title normalization is lossy.
-      counts.chatgpt++;
+      if (await convertChat(conversation, chatOut, { counts: chatCounts })) counts.chatgpt++;
     });
     process.stderr.write(`ChatGPT ${file}: ${count} conversations\n`);
   }

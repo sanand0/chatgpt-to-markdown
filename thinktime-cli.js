@@ -15,11 +15,17 @@ function printResults(results) {
 
   console.log(`Total conversations: ${totalConvs.toLocaleString()}`);
   console.log(
-    `Conversations with thinking: ${thinkingConvs.toLocaleString()} (${
-      ((thinkingConvs / totalConvs) * 100).toFixed(1)
+    `Conversations with thinking-time metadata: ${thinkingConvs.toLocaleString()} (${
+      (totalConvs ? (thinkingConvs / totalConvs) * 100 : 0).toFixed(1)
     }%)`,
   );
-  console.log(`Conversations without thinking: ${(totalConvs - thinkingConvs).toLocaleString()}`);
+  if (results.recapThinkingBlocks) {
+    console.log(`Rounded recap time: ${results.recapThinkingTime.toLocaleString()} seconds total`);
+    console.log(`Reasoning blocks with recap timings: ${results.recapThinkingBlocks.toLocaleString()}`);
+    console.log(`Conversations with recap timings: ${results.conversationsWithRecapTiming.toLocaleString()}`);
+  } else if (totalConvs && !thinkingConvs) {
+    console.log("The export contains no usable recorded thinking durations.");
+  }
 
   if (thinkingConvs > 0) {
     console.log(`\nTHINKING TIME STATISTICS:`);
@@ -43,7 +49,7 @@ function printResults(results) {
     }
 
     console.log(`\nTOP 10 CONVERSATIONS BY THINKING TIME:`);
-    const sortedConvs = results.conversationDetails.sort((a, b) => b.thinkingTimeSec - a.thinkingTimeSec).slice(0, 10);
+    const sortedConvs = [...results.conversationDetails].sort((a, b) => b.thinkingTimeSec - a.thinkingTimeSec).slice(0, 10);
 
     sortedConvs.forEach((conv, i) => {
       const title = conv.title.length > 50 ? conv.title.substring(0, 50) + "..." : conv.title;
@@ -55,7 +61,7 @@ function printResults(results) {
     });
 
     console.log(`\nTOP 10 INDIVIDUAL THINKING BLOCKS:`);
-    const sortedBlocks = results.allThinkingBlocks.sort((a, b) => b.durationSec - a.durationSec).slice(0, 10);
+    const sortedBlocks = [...results.allThinkingBlocks].sort((a, b) => b.durationSec - a.durationSec).slice(0, 10);
 
     sortedBlocks.forEach((block, i) => {
       const title = block.conversationTitle.length > 30
@@ -95,14 +101,8 @@ async function main() {
     if (error.code === "ENOENT") {
       console.error(`Error: File '${filename}' not found`);
       console.error("Usage: node thinktime-cli.js [conversations.json] [--save-details]");
-      process.exit(1);
-    } else if (error instanceof SyntaxError) {
-      console.error(`Error: Invalid JSON in file '${filename}': ${error.message}`);
-      process.exit(1);
-    } else {
-      console.error(`Error: ${error.message}`);
-      process.exit(1);
-    }
+    } else console.error(`Error: ${error.message}`);
+    process.exitCode = 1;
   }
 }
 

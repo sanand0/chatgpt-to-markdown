@@ -1,10 +1,6 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { codeFence, details, frontmatter, isoDate } from "./scraper-format.js";
-
-function sanitizeFileName(title) {
-  return String(title ?? "").replace(/[<>:"/\\|?*\n]/g, " ").replace(/[^\w\s]/gi, " ").replace(/\s+/g, " ").trim();
-}
+import { codeFence, conversationFilename, details, frontmatter, isoDate } from "./scraper-format.js";
 
 const dateFormatter = new Intl.DateTimeFormat("en-US", {
   day: "numeric",
@@ -75,6 +71,8 @@ function renderContent(parts) {
     }
     if (part.type === "thinking") chunks.push(thinkingBlock(part));
     else if (part.type === "text") chunks.push(part.text || "");
+    else if (part.type === "injected_prompt_block") continue;
+    else if (part.type === "document") chunks.push(`Document: ${part.title || part.file_uuid || "Untitled"}`);
     else if (part.type === "voice_note") {
       chunks.push(`Voice note${part.title ? `: ${part.title}` : ""}\n\n${part.text || ""}`);
     } else if (part.type === "token_budget") chunks.push("[token budget]");
@@ -88,10 +86,13 @@ function messageMarkdown(message) {
   const role = message.sender === "human" ? "User" : message.sender === "assistant" ? "Claude" : null;
   if (!role) return "";
   const body = [];
-  const contents = Array.isArray(message.content) && message.content.length
-    ? renderContent(message.content)
-    : (message.text || "");
+  const parts = Array.isArray(message.content) ? message.content : [];
+  const contents = renderContent(parts);
   if (contents) body.push(contents);
+  const textFallback = message.text?.trim();
+  if (textFallback && !parts.some((part) => part?.type === "text" && part.text?.trim() ||
+      part?.type === "injected_prompt_block" && typeof part.prompt === "string" && part.prompt.trim() === textFallback) &&
+      !contents.includes(textFallback)) body.push(textFallback);
   for (const attachment of message.attachments ?? []) {
     const meta = [
       attachment.file_name,
@@ -101,7 +102,10 @@ function messageMarkdown(message) {
     if (meta) body.push(`* Attachment: ${meta}`);
     if (attachment.extracted_content) body.push(attachment.extracted_content);
   }
-  if (message.files?.length) body.push(`Files: ${message.files.map((f) => f.file_name || f).join(", ")}`);
+  const files = (message.files ?? []).map((file) =>
+    typeof file === "string" ? file : file?.file_name || file?.file_uuid
+  ).filter(Boolean);
+  if (files.length) body.push(`Files: ${files.join(", ")}`);
   const text = body.join("\n\n").trim();
   return text ? `## ${role}\n\n${text}\n\n---\n\n` : "";
 }
@@ -109,17 +113,14 @@ function messageMarkdown(message) {
 async function claudeToMarkdown(json, sourceDir, { dateFormat } = {}) {
   if (!Array.isArray(json)) throw new TypeError("The first argument must be an array.");
   if (typeof sourceDir !== "string") throw new TypeError("The second argument must be a string.");
-  json.sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+  const sorted = [...json].sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
   const counts = {};
-  for (const conversation of json) await processConversation(conversation, sourceDir, { counts, dateFormat });
+  for (const conversation of sorted) await processConversation(conversation, sourceDir, { counts, dateFormat });
 }
 
 export async function processConversation(conversation, sourceDir, { counts = {}, dateFormat } = {}) {
   const title = conversation.name || conversation.uuid || "Claude Conversation";
-  const name = sanitizeFileName(title) || conversation.uuid || "Claude Conversation";
-  const count = counts[name] ?? 0;
-  counts[name] = count + 1;
-  const filename = `${name}${count ? ` (${count})` : ""}.md`;
+  const filename = conversationFilename(title, conversation.uuid, "Claude Conversation", counts);
   const date = isoDate(conversation.updated_at ?? conversation.created_at);
   const formatted = dateFormat && date ? dateFormat(new Date(date)) : date;
   const source = conversation.uuid ? `https://claude.ai/chat/${conversation.uuid}` : "";
@@ -129,9 +130,8 @@ export async function processConversation(conversation, sourceDir, { counts = {}
   const markdown = frontmatter(title, formatted, source) + messages.map(messageMarkdown).join("");
   const file = path.join(sourceDir, filename);
   await fs.writeFile(file, markdown, "utf8");
-  if (conversation.updated_at && conversation.created_at) {
-    await fs.utimes(file, new Date(conversation.updated_at), new Date(conversation.created_at));
-  }
+  const created = isoDate(conversation.created_at);
+  if (date && created) await fs.utimes(file, new Date(date), new Date(created));
 }
 
 export default claudeToMarkdown;

@@ -3,7 +3,7 @@
 Convert ChatGPT and Claude chat export JSON files to Markdown format with ease.
 
 [![npm version](https://badge.fury.io/js/chatgpt-to-markdown.svg)](https://badge.fury.io/js/chatgpt-to-markdown)
-[![license](https://img.shields.io/npm/l/smartart.svg)](https://github.com/sanand0/smartart/blob/main/LICENSE)
+[![license](https://img.shields.io/npm/l/chatgpt-to-markdown.svg)](LICENSE)
 
 ## ChatGPT exports
 
@@ -20,15 +20,34 @@ npx chatgpt-to-markdown path/to/your/chatgpt-archive
 The command accepts either the exported archive directory or a specific `conversations.json` / `conversations-001.json`
 file. Directory input reads the archive manifest and converts every conversation shard.
 
-This generates one Markdown file for each chat in the archive directory. The file name is the chat title, with invalid filename characters replaced by spaces.
+By default, Markdown files go next to the input JSON. The file name is derived from the chat title.
 Duplicate titles get `(1)`, `(2)` suffixes to keep names unique.
+Running the converter again can overwrite Markdown with the same filenames. Use `--output-dir DIR`
+to write to a separate directory.
+
+If the conversation shards and the rest of the export are in different directories, pass
+the conversation directory as the input and the directory with the manifest and assets
+as `--archive-dir`. Run this from the repository to use the local converter.
+
+```bash
+node chatgpt-to-markdown-cli.js ~/Documents/chatgpt \
+  --archive-dir ~/Downloads/chatgpt-export-2026-12-05 \
+  --output-dir ~/Documents/chatgpt-markdown
+```
+
+The CLI uses the manifest to order the shards, finds exported `.dat` assets by ID, and
+uses `conversation_asset_file_names.json` for display names when a message lacks one.
+Links are relative to the output directory. Keep the export assets at that location relative
+to the Markdown when moving the archive.
 
 The output format matches [`chatgptscraper.js`](https://github.com/sanand0/tools/tree/main/aiscrapers):
 YAML frontmatter (`title`, `date`, `source`), `# User` / `# ChatGPT` headings,
 plain Markdown message bodies (no blockquotes for user messages), and optional `_ISO timestamp_` per turn.
-The transcript follows the active conversation branch. Exported image/file assets become archive links
-when available, citation markers become source links, and available reasoning/tool activity becomes
-collapsible `<details>` blocks within assistant turns. Internal system messages are omitted.
+The transcript follows the active conversation branch. It includes voice transcriptions,
+attachment names, available local image and file links, and file citation line ranges.
+Web citations use matching reference IDs where possible, with an ordered fallback for exports
+that renumber IDs. Reasoning and tool activity become collapsible `<details>` blocks within
+assistant turns. The converter skips internal system messages.
 
 The export's **last updated** timestamp is used for `date`; the bookmarklet instead records the time
 it was copied. Export timestamps use UTC (`Z`) rather than the browser's local timezone offset.
@@ -70,8 +89,8 @@ npx -p chatgpt-to-markdown claude-to-markdown path/to/your/conversations.json
 
 This writes a Markdown file per conversation using the format of `claudescraper.js`: YAML frontmatter,
 `## User` / `## Claude` sections, and `---` after every turn. Reasoning and paired tool requests/results
-appear in collapsible details. Exported attachments, files, and voice notes are retained where available.
-Export-only conversation summaries and account IDs are excluded to match the bookmarklet.
+appear in collapsible details. The transcript includes available attachments, files, and voice notes.
+The converter skips injected prompts, export-only conversation summaries, and account IDs.
 
 ### Thinking Time Analysis
 
@@ -83,11 +102,15 @@ npx -p chatgpt-to-markdown thinktime path/to/your/conversations.json
 
 This will analyze all conversations and show statistics about thinking/reasoning time, including:
 
-- Total conversations with thinking
+- Conversations with recorded thinking times
 - Total thinking time and blocks
 - Distribution of thinking times
 - Top conversations by thinking time
 - Top individual thinking blocks
+
+The detailed statistics use recorded `finished_duration_sec` values. The command separately totals
+rounded display timings from recap lines such as `Thought for 1m 20s`. One reasoning block
+can appear in both totals, and some recaps contain no timing.
 
 Optional flag:
 
@@ -117,13 +140,14 @@ const options = {
   // Optional map from ChatGPT asset IDs to archive-relative file paths
   assetFiles: { "file-abc": "file-abc.dat" },
 };
-chatgptToMarkdown(json, sourceDir, options);
+await chatgptToMarkdown(json, sourceDir, options);
 ```
 
 ### Options
 
 - `dateFormat`: Optional function converting the export's updated `Date` into a frontmatter date string. Defaults to ISO 8601 UTC (e.g., `2026-06-11T12:00:00.000Z`).
-- `assetFiles`: An optional object mapping ChatGPT asset IDs to archive-relative file paths.
+- `assetFiles`: An optional object mapping ChatGPT asset IDs to file paths relative to the output directory.
+- `assetNames`: An optional object mapping exported filenames such as `file-abc.dat` to display names.
 
 ### Render a native ChatGPT snapshot
 
@@ -164,7 +188,7 @@ Native HTML element names such as table and svg become inert `rich-table` and `r
 wrappers. Pass `{ wrappers: false }` as the third argument for plain Markdown (including
 when reading already-converted blocks). Code fences and draft contents are not reinterpreted.
 
-Native snapshot exports record the converter version in frontmatter. For migration tools,
+Native snapshot exports record a transcript format marker in frontmatter. For migration tools,
 `renderSnapshot(snapshot, { rich: false })` reproduces the legacy native transcript. Use `renderSnapshot(snapshot, { wrappers: false })`
 to reproduce the previous flattened native export for migration comparisons.
 
@@ -185,6 +209,12 @@ git commit . -m"$COMMIT_MSG"; git tag $VERSION; git push --follow-tags
 ```
 
 ## Release notes
+
+- 1.17.0 (5 Dec 2026): Support split ChatGPT exports with `--archive-dir` and
+  `--output-dir`. Preserve voice transcriptions, link available exported assets,
+  and render web citations, file citations, and URL and entity markers.
+  Recover Claude text from older message fields and omit injected prompts.
+  Stream thinking-time analysis and report rounded recap timings separately.
 
 - 1.16.0 (1 Dec 2026): Convert ChatGPT rich response markup to semantic Markdown, including
   layouts, dynamic lists/tables, charts, captured form selections and resolved citations.

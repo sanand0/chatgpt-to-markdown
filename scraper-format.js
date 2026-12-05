@@ -1,6 +1,16 @@
 /** Markdown primitives shared by the archive converters and their browser bookmarklets. */
 export const yamlEscape = (value) =>
-  String(value ?? "").replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\r?\n/g, " ");
+  JSON.stringify(String(value ?? "").replace(/\r\n?|\n/g, " ")).slice(1, -1);
+
+export function conversationFilename(title, id, fallback, counts) {
+  // Leave room for the duplicate suffix and extension in a 255-byte filename.
+  const sanitize = (value) => String(value ?? "").replace(/[^\w\s]/g, " ").replace(/\s+/g, " ").trim();
+  const base = (sanitize(title) || sanitize(id) || fallback).slice(0, 230).trimEnd();
+  const name = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(base) ? `_${base}` : base;
+  const count = Object.hasOwn(counts, name) ? counts[name] : 0;
+  Object.defineProperty(counts, name, { value: count + 1, writable: true, configurable: true, enumerable: true });
+  return `${name}${count ? ` (${count})` : ""}.md`;
+}
 
 /** Exports have UTC timestamps; the browser bookmarklets use browser-local offsets. */
 export function isoDate(value) {
@@ -16,8 +26,9 @@ export function frontmatter(title, date, source) {
 
 export function codeFence(value, language = "") {
   const code = String(value ?? "").replace(/\n+$/, "");
-  const runs = [...code.matchAll(/`+/g)].map((match) => match[0].length);
-  const tick = "`".repeat(Math.max(3, ...runs.map((length) => length + 1)));
+  let length = 3;
+  for (const [run] of code.matchAll(/`+/g)) length = Math.max(length, run.length + 1);
+  const tick = "`".repeat(length);
   return `${tick}${String(language || "").toLowerCase()}\n${code}\n${tick}`;
 }
 

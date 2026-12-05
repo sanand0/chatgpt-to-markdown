@@ -598,6 +598,44 @@ Hello
     expect(fileContent).toContain("Claim.");
     expect(fileContent).not.toContain("cite");
   });
+
+  it("resolves reordered web groups and file citations by reference ID", async () => {
+    const group = (index) => ({
+      type: "grouped_webpages",
+      items: [{ url: `https://example.com/${index}`, title: `Source ${index}`,
+        refs: [{ turn_index: 0, ref_type: "search", ref_index: index }] }],
+    });
+    const message = {
+      author: { role: "assistant" },
+      content: { content_type: "text", parts: [
+        "First citeturn0search1. Second citeturn0search2. See fileciteturn0file4L2-L3.",
+        'entity["organization","Example Lab",1] uses urlDirecthttps://example.org/path and urlRecordedturn0search4.',
+      ] },
+      metadata: { content_references: [group(2), group(1), {
+        type: "file", id: "file-4", name: "Report.pdf", input_pointer: { message_index: 0, file_index: 4 },
+      }, { type: "url", title: "Recorded", alt: "[Recorded](https://example.org/recorded)" }] },
+    };
+    await chatgptToMarkdown([{ title: "Citations", mapping: { a: { message } } }], tempDir, {
+      assetFiles: { "file-4": "file-4.dat" },
+    });
+    const markdown = await fs.readFile(path.join(tempDir, "Citations.md"), "utf8");
+    expect(markdown).toContain("First [Source 1](https://example.com/1). Second [Source 2](https://example.com/2).");
+    expect(markdown).toContain("See File: [Report.pdf](file-4.dat) (L2-L3).");
+    expect(markdown).toContain("Example Lab uses [Direct](https://example.org/path) and [Recorded](https://example.org/recorded).");
+  });
+
+  it("keeps legal distinct filenames for prototype names, long titles and unsafe fallback IDs", async () => {
+    const title = "A".repeat(300);
+    await chatgptToMarkdown([
+      { title, mapping: {} }, { title, mapping: {} },
+      { title: "__proto__", mapping: {} }, { title: "constructor", mapping: {} },
+      { title: "???", conversation_id: "../outside", mapping: {} },
+    ], tempDir);
+    expect(await fs.readdir(tempDir)).toEqual([
+      `${title.slice(0, 230)} (1).md`, `${title.slice(0, 230)}.md`,
+      "__proto__.md", "constructor.md", "outside.md",
+    ]);
+  });
 });
 
 test("renderSnapshot uses branch order and shows the visible answer, citations and generated image", () => {

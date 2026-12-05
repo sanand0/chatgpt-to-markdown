@@ -14,7 +14,7 @@ describe("claudeToMarkdown", () => {
     await fs.rm(tempDir, { recursive: true, force: true });
   });
 
-  it("writes summary, metadata, attachments, and files", async () => {
+  it("writes transcript metadata and files without export-only summaries", async () => {
     const json = [
       {
         uuid: "conv-1",
@@ -33,9 +33,13 @@ describe("claudeToMarkdown", () => {
               file_size: 10,
               extracted_content: "file body",
             }],
-            files: [{ file_name: "image.png" }],
+            files: [{ file_name: "image.png" }, { file_uuid: "file-id", file_name: null }],
           },
-          { sender: "assistant", content: [{ type: "text", text: "Hello!" }] },
+          { sender: "assistant", text: "Hello!", content: [
+            { type: "text", text: "" },
+            { type: "injected_prompt_block", prompt: "Internal prompt" },
+            { type: "document", title: "Example document" },
+          ] },
         ],
       },
     ];
@@ -52,7 +56,10 @@ describe("claudeToMarkdown", () => {
     expect(content).not.toContain("Short summary");
     expect(content).toContain("doc.txt (text/plain) 10 bytes");
     expect(content).toContain("file body");
-    expect(content).toContain("Files: image.png");
+    expect(content).toContain("Files: image.png, file-id");
+    expect(content).toContain("Document: Example document");
+    expect(content).toContain("Hello!");
+    expect(content).not.toContain("Internal prompt");
   });
 
   it("renders tools, thinking, voice notes, token budget, and tool results", async () => {

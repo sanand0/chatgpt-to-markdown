@@ -2,87 +2,7 @@ import { promises as fs } from "fs";
 import os from "os";
 import path from "path";
 
-async function analyzeAllConversations(filename) {
-  const data = JSON.parse(await fs.readFile(filename, "utf8"));
-
-  const results = {
-    totalConversations: data.length,
-    conversationsWithThinking: 0,
-    totalThinkingTime: 0.0,
-    totalThinkingBlocks: 0,
-    conversationDetails: [],
-    thinkingDistribution: {
-      "0-5 seconds": 0,
-      "5-15 seconds": 0,
-      "15-30 seconds": 0,
-      "30-60 seconds": 0,
-      "60+ seconds": 0,
-    },
-    allThinkingBlocks: [],
-  };
-
-  for (let i = 0; i < data.length; i++) {
-    const conversation = data[i];
-    const mapping = conversation.mapping || {};
-    let totalThinkingTime = 0.0;
-    let thinkingBlocks = 0;
-    const thinkingDetails = [];
-
-    for (const [nodeId, node] of Object.entries(mapping)) {
-      const message = node.message || {};
-      if (!message) continue;
-
-      const metadata = message.metadata || {};
-      const reasoningStatus = metadata.reasoning_status;
-
-      if (reasoningStatus === "reasoning_ended") {
-        const duration = metadata.finished_duration_sec || 0;
-        if (duration && duration > 0) {
-          totalThinkingTime += duration;
-          thinkingBlocks++;
-
-          thinkingDetails.push({
-            nodeId: nodeId,
-            durationSec: duration,
-            createTime: message.create_time,
-            precedingUserMessage: "Test message",
-            conversationId: conversation.conversation_id || "unknown",
-            conversationTitle: conversation.title || "Untitled",
-          });
-        }
-      }
-    }
-
-    if (totalThinkingTime > 0) {
-      results.conversationsWithThinking++;
-      results.totalThinkingTime += totalThinkingTime;
-      results.totalThinkingBlocks += thinkingBlocks;
-      results.allThinkingBlocks.push(...thinkingDetails);
-
-      if (totalThinkingTime < 5) {
-        results.thinkingDistribution["0-5 seconds"]++;
-      } else if (totalThinkingTime < 15) {
-        results.thinkingDistribution["5-15 seconds"]++;
-      } else if (totalThinkingTime < 30) {
-        results.thinkingDistribution["15-30 seconds"]++;
-      } else if (totalThinkingTime < 60) {
-        results.thinkingDistribution["30-60 seconds"]++;
-      } else {
-        results.thinkingDistribution["60+ seconds"]++;
-      }
-
-      results.conversationDetails.push({
-        conversationId: conversation.conversation_id || "unknown",
-        title: conversation.title || "Untitled",
-        thinkingTimeSec: totalThinkingTime,
-        thinkingBlocks: thinkingBlocks,
-        thinkingDetails: thinkingDetails,
-      });
-    }
-  }
-
-  return results;
-}
+import { analyzeAllConversations } from "./thinktime.js";
 
 describe("thinktime", () => {
   let tempDir;
@@ -124,6 +44,22 @@ describe("thinktime", () => {
     expect(results.totalThinkingTime).toBe(5.5);
     expect(results.totalThinkingBlocks).toBe(1);
     expect(results.thinkingDistribution["5-15 seconds"]).toBe(1);
+  });
+
+  it("reports rounded recap timings separately from metadata durations", async () => {
+    const mapping = Object.fromEntries(["Thought for 7s", "Thought for 2m 5s", "Thought for 1 second",
+      "Thought for a while, then waited 10s"].map((content, index) => [index, { message: {
+        content: { content_type: "reasoning_recap", content },
+        ...(index === 0 && { metadata: { reasoning_status: "reasoning_ended", finished_duration_sec: 7.4 } }),
+      } }]));
+    const testFile = path.join(tempDir, "test.json");
+    await fs.writeFile(testFile, JSON.stringify([{ mapping }, {}]));
+    const results = await analyzeAllConversations(testFile);
+    expect(results.totalConversations).toBe(1);
+    expect(results.totalThinkingTime).toBe(7.4);
+    expect(results.conversationsWithRecapTiming).toBe(1);
+    expect(results.recapThinkingBlocks).toBe(3);
+    expect(results.recapThinkingTime).toBe(133);
   });
 
   it("should ignore conversations without thinking", async () => {

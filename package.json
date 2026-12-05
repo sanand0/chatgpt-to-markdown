@@ -1,6 +1,6 @@
 {
   "name": "chatgpt-to-markdown",
-  "version": "1.16.0",
+  "version": "1.17.0",
   "description": "Convert ChatGPT and Claude conversation archives to Markdown",
   "homepage": "https://github.com/sanand0/chatgpt-to-markdown",
   "repository": {
@@ -17,6 +17,7 @@
     "chatgpt-to-markdown.js",
     "claude-to-markdown.js",
     "scraper-format.js",
+    "archive-io.js",
     "rich-to-markdown.js",
     "thinktime.js",
     "chatgpt-to-markdown-cli.js",
@@ -35,7 +36,7 @@
     "thinktime": "thinktime-cli.js"
   },
   "scripts": {
-    "lint": "npx -y oxlint --fix",
+    "lint": "npx -y oxlint",
     "test": "npx -y vitest@3 run --globals",
     "prepublishOnly": "npm run lint && npm test"
   },

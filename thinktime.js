@@ -20,7 +20,15 @@
  * - Not all conversations have thinking - many are regular chat without reasoning
  */
 
-import { promises as fs } from "fs";
+import { readConversations } from "./archive-io.js";
+
+// Recaps contain rounded display timings. Sum them separately from the
+// duration metadata because an export can contain both for the same block.
+function recapSeconds(content) {
+  if (content?.content_type !== "reasoning_recap" || typeof content.content !== "string") return 0;
+  const match = /^Thought for (?:(\d+)m )?(\d+)(?:s| seconds?)$/.exec(content.content.trim());
+  return match ? Number(match[1] ?? 0) * 60 + Number(match[2]) : 0;
+}
 
 function findPrecedingUserMessage(mapping, targetNodeId) {
   /**
@@ -36,19 +44,14 @@ function findPrecedingUserMessage(mapping, targetNodeId) {
   while (currentId && !visited.has(currentId)) {
     visited.add(currentId);
     const currentNode = mapping[currentId] || {};
-    const message = currentNode.message || {};
-
-    if (message) {
-      const author = message.author || {};
-      if (author.role === "user") {
-        // Found user message, extract content
-        const content = message.content || {};
-        const parts = content.parts || [];
-        if (parts.length > 0 && typeof parts[0] === "string") {
-          const text = parts[0].replace(/\s+/g, " ").trim();
-          return text.length > 200 ? text.substring(0, 200) + "..." : text;
-        }
-      }
+    const message = currentNode.message;
+    if (message?.author?.role === "user") {
+      const part = message.content?.parts?.find((part) =>
+        typeof part === "string" && part.trim() ||
+        part?.content_type === "audio_transcription" && part.text?.trim()
+      );
+      const text = (typeof part === "string" ? part : part?.text)?.replace(/\s+/g, " ").trim();
+      if (text) return text.length > 200 ? text.substring(0, 200) + "..." : text;
     }
 
     // Move to parent
@@ -70,19 +73,22 @@ export function analyzeConversationThinking(conversation) {
   const mapping = conversation.mapping || {};
   let totalThinkingTime = 0.0;
   let thinkingBlocks = 0;
+  let recapThinkingTime = 0;
+  let recapThinkingBlocks = 0;
   const thinkingDetails = [];
 
   for (const [nodeId, node] of Object.entries(mapping)) {
-    const message = node.message || {};
-    if (!message) continue;
-
-    const metadata = message.metadata || {};
-    const reasoningStatus = metadata.reasoning_status;
-
-    if (reasoningStatus === "reasoning_ended") {
+    const message = node?.message;
+    const recap = recapSeconds(message?.content);
+    if (Number.isFinite(recap) && recap > 0) {
+      recapThinkingTime += recap;
+      recapThinkingBlocks++;
+    }
+    const metadata = message?.metadata;
+    if (metadata?.reasoning_status === "reasoning_ended") {
       // This node marks the end of a thinking block
-      const duration = metadata.finished_duration_sec || 0;
-      if (duration && duration > 0) {
+      const duration = Number(metadata.finished_duration_sec);
+      if (Number.isFinite(duration) && duration > 0) {
         totalThinkingTime += duration;
         thinkingBlocks++;
 
@@ -101,7 +107,7 @@ export function analyzeConversationThinking(conversation) {
     }
   }
 
-  return { totalThinkingTime, thinkingBlocks, thinkingDetails };
+  return { totalThinkingTime, thinkingBlocks, thinkingDetails, recapThinkingTime, recapThinkingBlocks };
 }
 
 export async function analyzeAllConversations(filename) {
@@ -111,15 +117,14 @@ export async function analyzeAllConversations(filename) {
    * Returns object with analysis results.
    */
   console.log(`Loading ${filename}...`);
-  const data = JSON.parse(await fs.readFile(filename, "utf8"));
-
-  console.log(`Found ${data.length} conversations`);
-
   const results = {
-    totalConversations: data.length,
+    totalConversations: 0,
     conversationsWithThinking: 0,
     totalThinkingTime: 0.0,
     totalThinkingBlocks: 0,
+    conversationsWithRecapTiming: 0,
+    recapThinkingTime: 0,
+    recapThinkingBlocks: 0,
     conversationDetails: [],
     thinkingDistribution: {
       "0-5 seconds": 0,
@@ -128,19 +133,29 @@ export async function analyzeAllConversations(filename) {
       "30-60 seconds": 0,
       "60+ seconds": 0,
     },
-    allThinkingBlocks: [], // New: collect all individual thinking blocks
+    allThinkingBlocks: [],
   };
 
-  for (let i = 0; i < data.length; i++) {
+  await readConversations(filename, (conversation) => {
+    if (conversation && Object.getPrototypeOf(conversation) === Object.prototype && !Object.keys(conversation).length) return;
+    if (!conversation || typeof conversation.mapping !== "object" || Array.isArray(conversation.mapping) || !conversation.mapping) {
+      throw new TypeError("Expected a ChatGPT conversation with a mapping");
+    }
+    const i = results.totalConversations++;
     if (i % 500 === 0) {
       console.log(`Processing conversation ${i}...`);
     }
 
-    const conversation = data[i];
     const convId = conversation.conversation_id || `unknown_${i}`;
     const title = conversation.title || "Untitled";
 
-    const { totalThinkingTime, thinkingBlocks, thinkingDetails } = analyzeConversationThinking(conversation);
+    const { totalThinkingTime, thinkingBlocks, thinkingDetails, recapThinkingTime, recapThinkingBlocks } =
+      analyzeConversationThinking(conversation);
+    if (recapThinkingBlocks) {
+      results.conversationsWithRecapTiming++;
+      results.recapThinkingBlocks += recapThinkingBlocks;
+      results.recapThinkingTime += recapThinkingTime;
+    }
 
     if (totalThinkingTime > 0) {
       results.conversationsWithThinking++;
@@ -148,7 +163,7 @@ export async function analyzeAllConversations(filename) {
       results.totalThinkingBlocks += thinkingBlocks;
 
       // Add all individual thinking blocks to global list
-      results.allThinkingBlocks.push(...thinkingDetails);
+      for (const block of thinkingDetails) results.allThinkingBlocks.push(block);
 
       // Categorize thinking time for distribution analysis
       if (totalThinkingTime < 5) {
@@ -171,7 +186,7 @@ export async function analyzeAllConversations(filename) {
         thinkingDetails: thinkingDetails,
       });
     }
-  }
+  });
 
   return results;
 }

@@ -64,4 +64,63 @@ describe("chatgpt-to-markdown CLI", () => {
     expect(stdout).toContain("Converted 120 conversations from 1 file(s).");
     await expect(fs.access(path.join(tempDir, "Conversation 119.md"))).resolves.not.toThrow();
   });
+
+  it("converts a split archive and links only actual files from a separate output directory", async () => {
+    const input = path.join(tempDir, "input");
+    const archive = path.join(tempDir, "my archive (assets)");
+    const output = path.join(tempDir, "output");
+    await Promise.all([fs.mkdir(input), fs.mkdir(archive)]);
+    const shard = "conversations-029.json";
+    const conversation = {
+      title: "Voice chat",
+      current_node: "a",
+      mapping: { a: { parent: null, message: {
+        author: { role: "user" },
+        content: { content_type: "multimodal_text", parts: [
+          { content_type: "audio_transcription", text: "Spoken question" },
+          { content_type: "audio_transcription", text: "Spoken question" },
+          { content_type: "image_asset_pointer", asset_pointer: "sediment://file-image" },
+        ] },
+        metadata: { attachments: [
+          { id: "file-upload", name: "Notes [draft].txt" },
+          { id: "file-missing", name: "Missing.txt" },
+        ] },
+      } } },
+    };
+    await fs.writeFile(path.join(input, shard), JSON.stringify([conversation, {}]));
+    await fs.writeFile(path.join(archive, "export_manifest.json"), JSON.stringify({
+      logical_files: { "conversations.json": { files: [shard] } },
+    }));
+    await fs.writeFile(path.join(archive, "conversation_asset_file_names.json"), JSON.stringify({
+      "file-image.dat": "Diagram.png",
+      "file-missing.dat": "Missing.txt",
+    }));
+    await Promise.all(["file-image.dat", "file-upload.dat"].map((file) => fs.writeFile(path.join(archive, file), "")));
+    const { stdout } = await execFileAsync(process.execPath, [
+      "chatgpt-to-markdown-cli.js", input, "--archive-dir", archive, "--output-dir", output,
+    ], { cwd: import.meta.dirname });
+    expect(stdout).toContain("Converted 1 conversations from 1 file(s).");
+    expect(await fs.readdir(output)).toEqual(["Voice chat.md"]);
+    expect(await fs.readdir(input)).toEqual([shard]);
+    const markdown = await fs.readFile(path.join(output, "Voice chat.md"), "utf8");
+    expect(markdown.match(/Spoken question/g)).toHaveLength(1);
+    expect(markdown).not.toContain("audio_transcription");
+    expect(markdown).toContain("[Diagram.png](../my%20archive%20%28assets%29/file-image.dat)");
+    expect(markdown).toContain("[Notes \\[draft\\].txt](../my%20archive%20%28assets%29/file-upload.dat)");
+    expect(markdown).toContain("Attachment: Missing.txt");
+    expect(markdown).not.toContain("file-missing.dat");
+  });
+
+  it("reports missing shards and malformed JSON as CLI failures", async () => {
+    const run = (file) => execFileAsync(process.execPath, ["chatgpt-to-markdown-cli.js", file], {
+      cwd: import.meta.dirname, timeout: 5000,
+    });
+    const shard = path.join(tempDir, "conversations-000.json");
+    await fs.writeFile(path.join(tempDir, "export_manifest.json"), JSON.stringify({
+      logical_files: { "conversations.json": { files: ["conversations-000.json"] } },
+    }));
+    await expect(run(tempDir)).rejects.toMatchObject({ code: 1, stderr: expect.stringContaining("ENOENT") });
+    await fs.writeFile(shard, "[");
+    await expect(run(tempDir)).rejects.toMatchObject({ code: 1, stderr: expect.stringContaining("Parser") });
+  });
 });
