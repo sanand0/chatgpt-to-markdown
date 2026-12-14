@@ -102,7 +102,7 @@ function assetMarkdown(part, attachments, assetFiles, assetNames) {
   return `${filename ? assetLink(name, filename) : "Image"}${dimensions}${prompt ? `: ${prompt}` : ""}`;
 }
 
-function bodyMarkdown(message, { assetFiles, assetNames }, live, rich, wrappers) {
+function bodyMarkdown(message, { assetFiles, assetNames }, live, rich, wrappers, voice) {
   const content = message.content;
   if (!content || content.content_type === "user_editable_context") return "";
   const attachments = message.metadata?.attachments ?? [];
@@ -139,16 +139,16 @@ function bodyMarkdown(message, { assetFiles, assetNames }, live, rich, wrappers)
           return assetMarkdown(part, attachments, assetFiles, assetNames);
         }
         if (part?.content_type === "text") return cite(part.text);
-        if (!live && part?.content_type === "audio_transcription") {
+        if (voice && part?.content_type === "audio_transcription") {
           const text = part.text?.trim();
           if (!text || seenText.has(text)) return "";
           seenText.add(text);
           return cite(text);
         }
-        if (!live && part?.content_type === "audio_asset_pointer") {
+        if (voice && part?.content_type === "audio_asset_pointer") {
           return assetLink("Audio recording", getAsset(assetFiles, assetId(part.asset_pointer)));
         }
-        if (!live && part?.content_type === "real_time_user_audio_video_asset_pointer") {
+        if (voice && part?.content_type === "real_time_user_audio_video_asset_pointer") {
           const audio = getAsset(assetFiles, assetId(part.audio_asset_pointer?.asset_pointer));
           const video = getAsset(assetFiles, assetId(part.video_container_asset_pointer?.asset_pointer));
           return [audio && assetLink("Audio recording", audio), video && assetLink("Video recording", video)]
@@ -206,7 +206,7 @@ function currentBranch(conversation) {
   return result.reverse();
 }
 
-function conversationTurns(conversation, assets, snapshotMessages, rich = true, wrappers = true) {
+function conversationTurns(conversation, assets, snapshotMessages, rich = true, wrappers = true, voice = true) {
   const turns = [];
   const appendToAssistant = (body) => {
     if (!body) return;
@@ -225,7 +225,7 @@ function conversationTurns(conversation, assets, snapshotMessages, rich = true, 
       (role === "assistant" && ((message.recipient && message.recipient !== "all") ||
         (message.channel && message.channel !== "final") ||
         !["text", "multimodal_text", "system_error"].includes(message.content?.content_type))))) continue;
-    const body = bodyMarkdown(message, assets, live, rich, wrappers);
+    const body = bodyMarkdown(message, assets, live, rich, wrappers, voice);
     if (!body) continue;
     const type = message.content?.content_type;
     if (role === "tool" && (!live || !generatedImage)) {
@@ -272,8 +272,8 @@ function transcriptMarkdown(conversation, title, turns, dateFormat) {
   return frontmatter(title, date, url) + (sections.length ? `${sections.join("\n\n")}\n` : "");
 }
 
-/** Render the visible transcript of a complete native branch or a captured tree. */
-export function renderSnapshot(snapshot, { rich = true, wrappers = true } = {}) {
+/** Render a complete native transcript. Use voice: false for pre-voice migration comparisons. */
+export function renderSnapshot(snapshot, { rich = true, wrappers = true, voice = rich && wrappers } = {}) {
   if (!snapshot.current_node) throw new Error("Snapshot is missing its current node");
   let messages;
   if (Array.isArray(snapshot.messages)) {
@@ -295,7 +295,7 @@ export function renderSnapshot(snapshot, { rich = true, wrappers = true } = {}) 
   }
   if (messages.some((message) => !message?.id || !message.content || (message.id === snapshot.current_node && message.status === "in_progress")) ||
       new Set(messages.map(({ id }) => id)).size !== messages.length) throw new Error("Snapshot contains unfinished or invalid messages");
-  const turns = conversationTurns(snapshot, {}, messages, rich, wrappers);
+  const turns = conversationTurns(snapshot, {}, messages, rich, wrappers, voice);
   if (!turns.length) throw new Error("Snapshot has no visible messages");
   const conversation_id = snapshot.conversation_id ?? snapshot.id;
   const result = transcriptMarkdown({ ...snapshot, conversation_id }, snapshot.title || conversation_id, turns);

@@ -189,8 +189,9 @@ wrappers. Pass `{ wrappers: false }` as the third argument for plain Markdown (i
 when reading already-converted blocks). Code fences and draft contents are not reinterpreted.
 
 Native snapshot exports record a transcript format marker in frontmatter. For migration tools,
-`renderSnapshot(snapshot, { rich: false })` reproduces the legacy native transcript. Use `renderSnapshot(snapshot, { wrappers: false })`
-to reproduce the previous flattened native export for migration comparisons.
+`renderSnapshot(snapshot, { rich: false })` reproduces the legacy native transcript, and
+`renderSnapshot(snapshot, { wrappers: false })` reproduces the previous flattened native export.
+Use `renderSnapshot(snapshot, { voice: false })` to reproduce the wrapped format before voice transcription support.
 
 ## Development
 
